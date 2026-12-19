@@ -170,7 +170,7 @@ jobs:
           s = s.replace(c, '    { char *fb = PortMenuFallback(Ident); if (fb) return (wchar*)fb; }\n' + c, 1)
           wr(p, s)
 
-          p = 'src/Game/Frontend/Frontend.cpp'
+          p = 'src/Game/FrontEnd/Frontend_PC.cpp'
           s = rd(p)
           d = 'bool CMenuManager::CheckMissionPackValidMenu()'
           assert d in s, 'Frontend.cpp: CheckMissionPackValidMenu tidak ada'
