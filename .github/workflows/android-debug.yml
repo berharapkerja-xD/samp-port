@@ -9,7 +9,7 @@ on:
       - ".github/workflows/android-debug.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -576,3 +576,13 @@ jobs:
           name: gtasa-debug-apk
           path: sa-modern-android-src/build-manual/GTA-SA-Android-offline.apk
           if-no-files-found: error
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.1-run${{ github.run_number }}"
+          gh release create "$TAG" sa-modern-android-src/build-manual/GTA-SA-Android-offline.apk \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "SA-MP Port $TAG" \
+            --notes "Debug APK otomatis, commit ${GITHUB_SHA::7}"
