@@ -120,6 +120,306 @@ jobs:
           open(g, 'w', encoding='utf-8').write(j.replace(oldj, newj, 1))
           PY
 
+      - name: Launcher baru (GateActivity)
+        run: |
+          cat > sa-modern-android-src/port/android/app/src/main/java/mu/alma/gtasa/port/GateActivity.java <<'JAVA'
+          package mu.alma.gtasa.port;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.Settings;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Toast;
+          import java.io.File;
+          import java.io.FileOutputStream;
+
+          /** Launcher: status data dan izin, pilihan resolusi/bayangan/kontrol, tombol MAIN. */
+          public class GateActivity extends Activity {
+              private static final int BG = 0xFF0B0D10, CARD = 0xFF151922, STROKE = 0xFF262E3B,
+                      TEXT = 0xFFEDEFF3, MUTED = 0xFF8B95A5, ACCENT = 0xFFF5A623,
+                      GOOD = 0xFF3DDC84, BAD = 0xFFFF5252;
+              private static final String[] DIRS = {
+                      "/storage/emulated/0/GTA-SA", "/storage/emulated/0/GTASA",
+                      "/storage/emulated/0/GTA SA", "/storage/emulated/0/GTA_SA",
+                      "/storage/emulated/0/Download/GTA-SA", "/storage/emulated/0/Download/GTASA",
+                      "/storage/emulated/0/Download/GTA SA"};
+              private static final String[] RES = {"640x480", "800x600", "1024x768", "1280x720"};
+              private static final String[] SHADOW_KEYS = {"off", "low", "high"};
+              private static final String[] SHADOW_LABELS = {"Mati", "Rendah", "Tinggi"};
+
+              private interface Pick { void on(int i); }
+
+              private SharedPreferences prefs;
+              private int res = 0, shadow = 0;
+              private boolean controls = true, fps = true;
+              private View dataDot, permDot;
+              private TextView dataTitle, dataInfo, permTitle, permBtn, playBtn;
+
+              private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+              private GradientDrawable rr(int fill, int stroke, int radiusDp) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(fill);
+                  g.setCornerRadius(dp(radiusDp));
+                  if (stroke != 0) g.setStroke(dp(1), stroke);
+                  return g;
+              }
+
+              private TextView txt(String s, int sp, int color, boolean bold) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(sp);
+                  t.setTextColor(color);
+                  if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+                  return t;
+              }
+
+              private LinearLayout col() {
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  return l;
+              }
+
+              private LinearLayout card() {
+                  LinearLayout l = col();
+                  l.setBackground(rr(CARD, STROKE, 16));
+                  l.setPadding(dp(16), dp(16), dp(16), dp(16));
+                  return l;
+              }
+
+              private LinearLayout.LayoutParams lp(int w, int h, float weight, int l, int t, int r, int b) {
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h, weight);
+                  p.setMargins(dp(l), dp(t), dp(r), dp(b));
+                  return p;
+              }
+
+              private void paint(TextView[] tv, int sel) {
+                  for (int i = 0; i < tv.length; i++) {
+                      boolean on = i == sel;
+                      tv[i].setBackground(on ? rr(ACCENT, ACCENT, 10) : rr(0, STROKE, 10));
+                      tv[i].setTextColor(on ? 0xFF111111 : MUTED);
+                      tv[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                  }
+              }
+
+              private View chips(String[] labels, int sel, final Pick cb) {
+                  LinearLayout row = new LinearLayout(this);
+                  row.setOrientation(LinearLayout.HORIZONTAL);
+                  final TextView[] tv = new TextView[labels.length];
+                  for (int i = 0; i < labels.length; i++) {
+                      final int idx = i;
+                      TextView t = txt(labels[i], 13, MUTED, false);
+                      t.setGravity(Gravity.CENTER);
+                      t.setPadding(dp(8), dp(9), dp(8), dp(9));
+                      t.setOnClickListener(v -> { cb.on(idx); paint(tv, idx); });
+                      tv[i] = t;
+                      row.addView(t, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, i == labels.length - 1 ? 0 : 6, 0));
+                  }
+                  paint(tv, sel);
+                  return row;
+              }
+
+              private void section(LinearLayout parent, String label, View body) {
+                  TextView t = txt(label, 11, MUTED, true);
+                  t.setLetterSpacing(0.15f);
+                  parent.addView(t, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 0, 12, 0, 6));
+                  parent.addView(body, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 0, 0, 0, 0));
+              }
+
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                          | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                  prefs = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE);
+                  String r = LauncherSettings.safeString(prefs, LauncherSettings.KEY_RESOLUTION, RES[0]);
+                  for (int i = 0; i < RES.length; i++) if (RES[i].equals(r)) res = i;
+                  String sh = LauncherSettings.safeString(prefs, LauncherSettings.KEY_SHADOWS, "off");
+                  for (int i = 0; i < SHADOW_KEYS.length; i++) if (SHADOW_KEYS[i].equals(sh)) shadow = i;
+                  controls = LauncherSettings.safeBoolean(prefs, LauncherSettings.KEY_CONTROLS, true);
+                  fps = LauncherSettings.safeBoolean(prefs, LauncherSettings.KEY_FPS, true);
+
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setBackgroundColor(BG);
+                  scroll.setFillViewport(true);
+                  LinearLayout main = new LinearLayout(this);
+                  main.setOrientation(LinearLayout.HORIZONTAL);
+                  main.setGravity(Gravity.CENTER_VERTICAL);
+                  main.setPadding(dp(32), dp(20), dp(32), dp(20));
+                  scroll.addView(main, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                  // kolom kiri: judul, status, tombol main
+                  LinearLayout left = col();
+                  main.addView(left, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 20, 0));
+                  TextView kicker = txt("GRAND THEFT AUTO", 12, MUTED, true);
+                  kicker.setLetterSpacing(0.25f);
+                  left.addView(kicker);
+                  left.addView(txt("San Andreas", 34, TEXT, true));
+                  left.addView(txt("Android port  \u2022  arm64  \u2022  v0.1", 13, ACCENT, false),
+                          lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 0, 2, 0, 16));
+
+                  LinearLayout status = card();
+                  LinearLayout r1 = new LinearLayout(this);
+                  r1.setGravity(Gravity.CENTER_VERTICAL);
+                  dataDot = new View(this);
+                  r1.addView(dataDot, lp(dp(10), dp(10), 0f, 0, 0, 12, 0));
+                  LinearLayout t1 = col();
+                  dataTitle = txt("", 15, TEXT, true);
+                  dataInfo = txt("", 12, MUTED, false);
+                  t1.addView(dataTitle);
+                  t1.addView(dataInfo);
+                  r1.addView(t1, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 0, 0));
+                  status.addView(r1);
+
+                  LinearLayout r2 = new LinearLayout(this);
+                  r2.setGravity(Gravity.CENTER_VERTICAL);
+                  permDot = new View(this);
+                  r2.addView(permDot, lp(dp(10), dp(10), 0f, 0, 0, 12, 0));
+                  permTitle = txt("", 15, TEXT, true);
+                  r2.addView(permTitle, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 8, 0));
+                  permBtn = txt("IZINKAN", 12, 0xFF111111, true);
+                  permBtn.setBackground(rr(ACCENT, 0, 10));
+                  permBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
+                  permBtn.setOnClickListener(v -> askAccess());
+                  r2.addView(permBtn);
+                  status.addView(r2, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 0, 14, 0, 0));
+                  left.addView(status, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 0, 0, 0, 14));
+
+                  playBtn = txt("MAIN", 18, 0xFF111111, true);
+                  playBtn.setLetterSpacing(0.2f);
+                  playBtn.setGravity(Gravity.CENTER);
+                  playBtn.setPadding(dp(16), dp(15), dp(16), dp(15));
+                  playBtn.setBackground(rr(ACCENT, 0, 14));
+                  playBtn.setOnClickListener(v -> onPlay());
+                  left.addView(playBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f, 0, 0, 0, 8));
+                  left.addView(txt("Mode offline \u2014 SA-MP belum tersambung", 11, MUTED, false));
+
+                  // kolom kanan: pengaturan
+                  LinearLayout right = card();
+                  main.addView(right, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 0, 0, 0, 0));
+                  TextView head = txt("PENGATURAN", 12, TEXT, true);
+                  head.setLetterSpacing(0.2f);
+                  right.addView(head);
+                  section(right, "RESOLUSI RENDER", chips(RES, res, i -> res = i));
+                  section(right, "BAYANGAN", chips(SHADOW_LABELS, shadow, i -> shadow = i));
+                  section(right, "KONTROL DI LAYAR", chips(new String[]{"Tampil", "Sembunyi"}, controls ? 0 : 1, i -> controls = i == 0));
+                  section(right, "FPS COUNTER", chips(new String[]{"Tampil", "Sembunyi"}, fps ? 0 : 1, i -> fps = i == 0));
+
+                  setContentView(scroll);
+              }
+
+              @Override protected void onResume() {
+                  super.onResume();
+                  refresh();
+              }
+
+              @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+                  super.onRequestPermissionsResult(code, perms, results);
+                  refresh();
+              }
+
+              private boolean hasAccess() {
+                  if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+                  if (Build.VERSION.SDK_INT >= 23)
+                      return checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                              == PackageManager.PERMISSION_GRANTED;
+                  return true;
+              }
+
+              private String findData() {
+                  for (String d : DIRS) {
+                      File g = new File(d);
+                      if (new File(g, "models/gta3.img").exists() && new File(g, "data/gta.dat").exists()) return d;
+                  }
+                  return null;
+              }
+
+              private void dot(View v, boolean ok) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setShape(GradientDrawable.OVAL);
+                  g.setColor(ok ? GOOD : BAD);
+                  v.setBackground(g);
+              }
+
+              private void refresh() {
+                  boolean acc = hasAccess();
+                  String dir = acc ? findData() : null;
+                  dot(permDot, acc);
+                  permTitle.setText(acc ? "Akses file diizinkan" : "Akses semua file belum diizinkan");
+                  permBtn.setVisibility(acc ? View.GONE : View.VISIBLE);
+                  dot(dataDot, dir != null);
+                  if (dir != null) {
+                      dataTitle.setText("Data game ditemukan");
+                      dataInfo.setText(dir);
+                  } else {
+                      dataTitle.setText("Data game belum ditemukan");
+                      dataInfo.setText(acc ? "Taruh GTA SA PC 1.0 di /storage/emulated/0/GTA-SA (harus ada models/gta3.img dan data/gta.dat)"
+                              : "Izinkan akses file dulu");
+                  }
+                  playBtn.setAlpha(acc && dir != null ? 1f : 0.45f);
+              }
+
+              private void askAccess() {
+                  if (Build.VERSION.SDK_INT >= 30) {
+                      Toast.makeText(this, "Izinkan akses semua file, lalu kembali ke sini", Toast.LENGTH_LONG).show();
+                      try {
+                          startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                  Uri.parse("package:" + getPackageName())));
+                      } catch (Exception e) {
+                          startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                      }
+                  } else if (Build.VERSION.SDK_INT >= 23) {
+                      requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                              android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+                  }
+              }
+
+              private void onPlay() {
+                  if (!hasAccess()) { askAccess(); return; }
+                  String dir = findData();
+                  if (dir == null) {
+                      Toast.makeText(this, "Data game belum ditemukan", Toast.LENGTH_LONG).show();
+                      refresh();
+                      return;
+                  }
+                  save(dir);
+                  startActivity(new Intent(this, GameActivity.class));
+              }
+
+              private void save(String dir) {
+                  prefs.edit()
+                          .putString(LauncherSettings.KEY_DIR, dir)
+                          .putString(LauncherSettings.KEY_RESOLUTION, RES[res])
+                          .putString(LauncherSettings.KEY_SHADOWS, SHADOW_KEYS[shadow])
+                          .putBoolean(LauncherSettings.KEY_CONTROLS, controls)
+                          .putBoolean(LauncherSettings.KEY_FPS, fps)
+                          .apply();
+                  String conf = "datadir=" + dir + "\n"
+                          + "resolution=" + RES[res] + "\n"
+                          + "shadows=" + SHADOW_KEYS[shadow] + "\n"
+                          + "renderer=" + LauncherSettings.RENDERER + "\n";
+                  try (FileOutputStream o = new FileOutputStream(new File(getFilesDir(), "launcher.conf"))) {
+                      o.write(conf.getBytes("UTF-8"));
+                  } catch (Exception ignored) {
+                  }
+              }
+          }
+          JAVA
+
       - name: Patch teks menu, FPS, resolusi 640
         run: |
           python3 - <<'PY'
@@ -181,6 +481,28 @@ jobs:
           e = '    setenv(\"GTASA_DATA\", dir, 1);\n'
           assert e in s, 'main.c: setenv GTASA_DATA tidak ada'
           s = s.replace(e, '    if (!getenv(\"GTASA_PORT_VIDEOMODE\"))\n        setenv(\"GTASA_PORT_VIDEOMODE\", \"640x480\", 1);\n' + e, 1)
+          wr(p, s)
+          PY
+
+      - name: Patch FPS (vsync, pacing) dan bayangan off
+        run: |
+          python3 - <<'PY'
+          root = 'sa-modern-android-src'
+          def rd(p): return open(root + '/' + p, encoding='utf-8').read()
+          def wr(p, s): open(root + '/' + p, 'w', encoding='utf-8').write(s)
+
+          p = 'src/Game/FrontEnd/Frontend_PC.cpp'
+          s = rd(p)
+          for sig in ('bool8 GetVerticalSync()\n{\n', 'bool8 GetFramePacing()\n{\n'):
+              assert s.count(sig) == 1, 'Frontend_PC.cpp: tidak ketemu ' + sig.strip()
+              s = s.replace(sig, sig + '#if defined(__ANDROID__)\n    return 0;\n#endif\n', 1)
+          wr(p, s)
+
+          p = 'port/android/app/src/main/cpp/main.c'
+          s = rd(p)
+          e = '    setenv("GTASA_DATA", dir, 1);\n'
+          assert s.count(e) == 1, 'main.c: setenv GTASA_DATA tidak ada'
+          s = s.replace(e, '    if (!getenv("GTASA_PORT_SHADOWS"))\n        setenv("GTASA_PORT_SHADOWS", "off", 1);\n' + e, 1)
           wr(p, s)
           PY
 
