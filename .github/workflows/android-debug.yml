@@ -120,6 +120,71 @@ jobs:
           open(g, 'w', encoding='utf-8').write(j.replace(oldj, newj, 1))
           PY
 
+      - name: Patch teks menu, FPS, resolusi 640
+        run: |
+          python3 - <<'PY'
+          root = 'sa-modern-android-src'
+          def rd(p): return open(root + '/' + p, encoding='utf-8').read()
+          def wr(p, s): open(root + '/' + p, 'w', encoding='utf-8').write(s)
+
+          p = 'src/Game/Text/text.cpp'
+          s = rd(p)
+          a = '#include "messages.h"\n'
+          assert a in s, 'text.cpp: include messages.h tidak ada'
+          s = s.replace(a, a + '#include "../Renderer/font.h"\n', 1)
+          b = 'char *CText::Get(const char *Ident)\n{\n'
+          assert b in s, 'text.cpp: CText::Get tidak ada'
+          fb = '''static char *PortMenuFallback(const char *Ident)
+          { static const struct { const char *key; const char *text; } table[] = {
+                  {"FED_MON", "Monitor"}, {"FED_HAS", "HUD Aspect"}, {"FED_HSC", "HUD Scale"}, {"FED_DRP", "Discord Presence"}, {"FED_FPC", "Frame Pacing"}, {"FED_GLS", "Graphics"},
+                  {"FED_HDR", "HDR"}, {"FED_WDW", "Windowed"}, {"FED_FUL", "Fullscreen"}, {"FED_RES", "Resolution"}, {"FED_AA", "Anti Aliasing"},
+                  {"FED_LMT", "Frame Limiter"}, {"FED_MIP", "Mip Mapping"}, {"FED_MUS", "Music Volume"}, {"FED_SFX", "SFX Volume"}, {"FED_RTX", "Ray Tracing"},
+                  {"FED_AO", "Ambient Occlusion"}, {"FED_SHD", "Shadows"}, {"FED_RFL", "Reflections"}, {"FED_DIS", "Draw Distance"}, {"FED_BRI", "Brightness"},
+                  {"FED_VIS", "Visual FX Quality"}, {"FET_RSO", "Resolution"}, {"FED_NRM", "Normal"}, {"FED_LOW", "Low"}, {"FED_MED", "Medium"},
+                  {"FED_HGH", "High"}, {"FED_VHI", "Very High"}, {"FED_ULT", "Ultra"}, {"FED_OFF", "Off"}, {"FED_ON", "On"}, {"FED_YES", "Yes"}, {"FED_NO", "No"},
+                  {"FET_DIS", "Display"}, {"FET_AUD", "Audio"}, {"FET_CON", "Controls"}, {"FET_GAM", "Game"}, {"FET_LAN", "Language"}, {"FET_MAP", "Map"},
+                  {"FET_STA", "Stats"}, {"FET_BRI", "Brief"}, {"FET_RES", "Resume"}, {"FET_NEW", "New Game"}, {"FET_LOA", "Load Game"}, {"FET_SAV", "Save Game"},
+                  {"FET_OPT", "Options"}, {"FET_QUI", "Quit Game"}, {"FET_YES", "Yes"}, {"FET_NO", "No"}, {"FET_OK", "OK"}, {"FET_CAN", "Cancel"},
+                  {"FET_APP", "Apply"}, {"FET_BAC", "Back"}, {"FET_DEF", "Restore Defaults"}, {"FET_MOU", "Mouse"}, {"FET_KEY", "Keyboard"},
+                  {"FET_JOY", "Controller"}, {"FET_RAD", "Radio"}, {"FET_SUB", "Subtitles"}, {"FET_WID", "Widescreen"}, {"FET_LEG", "Legend"}, {"FET_ZOO", "Zoom"}
+              };
+              static char buffers[8][512];
+              static int next = 0;
+              for (unsigned i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+                  if (strcmp(Ident, table[i].key) == 0)
+                  {
+                      char *out = buffers[next];
+                      next = (next + 1) & 7;
+                      { char *d = out; const unsigned char *p = (const unsigned char *)table[i].text;
+                        while (*p) { *d++ = *p++; } *d = 0; }
+                      return out;
+                  }
+              }
+              return NULL;
+          }
+
+          '''
+          s = s.replace(b, fb + b, 1)
+          c = '    sprintf(ErrorString, "");\n    memcpy(GxtErrorString, ErrorString, sizeof(GxtErrorString));'
+          assert c in s, 'text.cpp: GxtErrorString tidak ada'
+          s = s.replace(c, '    { char *fb = PortMenuFallback(Ident); if (fb) return (wchar*)fb; }\n' + c, 1)
+          wr(p, s)
+
+          p = 'src/Game/Frontend/Frontend.cpp'
+          s = rd(p)
+          d = 'bool CMenuManager::CheckMissionPackValidMenu()'
+          assert d in s, 'Frontend.cpp: CheckMissionPackValidMenu tidak ada'
+          s = s.replace(d, 'void CMenuManager::SetFpsLimiter() { }\n' + d, 1)
+          wr(p, s)
+
+          p = 'port/linux/platform/video_mode.cpp'
+          s = rd(p)
+          e = '    if (sscanf(env, "%dx%d", &w, &h) == 2) return {w, h};'
+          assert e in s, 'video_mode.cpp: sscanf GTASA_PORT_VIDEOMODE tidak ada'
+          s = s.replace(e, '    if (!getenv(\"GTASA_PORT_VIDEOMODE\"))\n        setenv(\"GTASA_PORT_VIDEOMODE\", \"640x480\", 1);\n' + e, 1)
+          wr(p, s)
+          PY
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
