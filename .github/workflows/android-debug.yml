@@ -75,22 +75,12 @@ jobs:
           }
           EOF
 
-      - name: Stub simbol rewrite/nos (tidak ada di zip)
+      - name: Stub simbol link (PortRewriteCoreSelfCheck, SampLocalNos)
         run: |
-          cd sa-modern-android-src
-          grep -rn "PortRewriteCoreSelfCheck\|SampLocalNos" port/linux/platform/osw_linux.cpp | head -20
-          python3 - <<'PY'
-          p = 'port/linux/platform/osw_linux.cpp'
-          s = open(p, encoding='utf-8').read()
-          stub = '''
-          // Stub modul rewrite/nos yang tidak ada di zip (APK v0.1 minimal)
-          extern "C" int PortRewriteCoreSelfCheck() { return 0; }
-          extern "C" void *SampLocalNos = nullptr;
-          '''
-          if 'PortRewriteCoreSelfCheck() { return 0; }' not in s:
-              open(p, 'w', encoding='utf-8').write(s + stub)
-          PY
-          tail -5 port/linux/platform/osw_linux.cpp
+          cat >> sa-modern-android-src/port/android/app/src/main/cpp/samp_stubs.cpp <<'EOF'
+          extern "C" int PortRewriteCoreSelfCheck() { return 1; }
+          int SampLocalNos = 0;
+          EOF
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
