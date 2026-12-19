@@ -44,6 +44,25 @@ jobs:
           open(p, 'w', encoding='utf-8').write(s.replace(inc, stub))
           PY
 
+      - name: Stub samp_runtime.h (tidak ada di zip)
+        run: |
+          cd sa-modern-android-src
+          grep -rhoE 'samp_[a-zA-Z0-9_]+' port/linux/platform/lua_loader.cpp | sort -u || true
+          grep -rn 'samp_' port/linux/platform/lua_loader.cpp || true
+          find . -name 'samp_runtime.h' -o -name '*samp*.h' | head -20
+          cat > port/linux/platform/samp_runtime.h <<'HPP'
+          #pragma once
+          #include <cstddef>
+          #include <cstdint>
+          #ifdef __cplusplus
+          extern "C" {
+          #endif
+          #ifdef __cplusplus
+          }
+          #endif
+          HPP
+          cat port/linux/platform/samp_runtime.h
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
