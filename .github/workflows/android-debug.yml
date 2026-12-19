@@ -55,22 +55,22 @@ jobs:
           namespace samp {
           class Runtime {
           public:
-              struct LuaText {
-                  std::string text;
-                  float x = 0, y = 0;
-                  uint32_t colorARGB = 0;
-                  int height = 0;
-                  bool bold = false;
-              };
-              static Runtime &Get() { static Runtime r; return r; }
-              void QueueChat(const std::string &) {}
-              void QueueSpawnStep(int) {}
-              void QueueRequestClass(int) {}
-              bool Spawned() const { return false; }
-              int LocalPlayerId() const { return -1; }
-              void PushLocalChat(const std::string &, uint32_t) {}
-              void ScreenSize(int &w, int &h) const { w = 1280; h = 720; }
-              void SetLuaRenderTexts(const std::vector<LuaText> &) {}
+          struct LuaText {
+            std::string text;
+            float x = 0, y = 0;
+            uint32_t colorARGB = 0;
+            int height = 0;
+            bool bold = false;
+          };
+            static Runtime &Get() { static Runtime r; return r; }
+            void QueueChat(const std::string &) {}
+            void QueueSpawnStep(int) {}
+            void QueueRequestClass(int) {}
+            bool Spawned() const { return false; }
+            int LocalPlayerId() const { return -1; }
+            void PushLocalChat(const std::string &, uint32_t) {}
+            void ScreenSize(int &w, int &h) const { w = 1280; h = 720; }
+            void SetLuaRenderTexts(const std::vector<LuaText> &) {}
           };
           }
           EOF
@@ -81,6 +81,44 @@ jobs:
           extern "C" int PortRewriteCoreSelfCheck() { return 1; }
           int SampLocalNos = 0;
           EOF
+
+      - name: Patch folder data + izin storage
+        run: |
+          python3 - <<'PY'
+          m = 'sa-modern-android-src/port/android/app/src/main/cpp/main.c'
+          g = 'sa-modern-android-src/port/android/app/src/main/java/mu/alma/gtasa/port/GateActivity.java'
+          s = open(m, encoding='utf-8').read()
+          old = '    dir = game[0] ? game : GAME_DIR;\n'
+          assert old in s, 'main.c: baris dir tidak ditemukan'
+          new = old + '''    if (!game[0]) {
+              static const char *const cands[] = {
+                  "/storage/emulated/0/GTA-SA", "/storage/emulated/0/GTASA",
+                  "/storage/emulated/0/GTA SA", "/storage/emulated/0/GTA_SA",
+                  "/storage/emulated/0/Download/GTA-SA", "/storage/emulated/0/Download/GTASA",
+                  "/storage/emulated/0/Download/GTA SA", NULL};
+              for (int ci = 0; cands[ci]; ci++) {
+                  if (game_files_at(cands[ci])) { dir = cands[ci]; break; }
+
+              }
+          }
+          '''
+          open(m, 'w', encoding='utf-8').write(s.replace(old, new, 1))
+          j = open(g, encoding='utf-8').read()
+          oldj = 'play.setOnClickListener(v->startActivity(new Intent(this,GameActivity.class)));'
+          assert oldj in j, 'GateActivity: listener tidak ditemukan'
+          newj = '''play.setOnClickListener(v->{
+            if(android.os.Build.VERSION.SDK_INT>=30){
+              if(!android.os.Environment.isExternalStorageManager()){
+                android.widget.Toast.makeText(this,"Izinkan akses semua file, lalu tekan Main lagi",android.widget.Toast.LENGTH_LONG).show();
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));
+                return;}
+            } else if(android.os.Build.VERSION.SDK_INT>=23&&checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+              requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE,android.Manifest.permission.WRITE_EXTERNAL_STORAGE},1);
+              return;}
+
+            startActivity(new Intent(this,GameActivity.class));});'''
+          open(g, 'w', encoding='utf-8').write(j.replace(oldj, newj, 1))
+          PY
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -113,7 +151,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/26.3.11579264"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
-          cmake -S sa-modern-android-src/port/android/app/src/main/cpp -B sa-modern-android-src/build-native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
+          cmake -S sa-modern-android-src/port/android/app/src/main/cpp -B sa-modern-android-src/build-native -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release -G Ninja
           cmake --build sa-modern-android-src/build-native -j2
           ls -lh sa-modern-android-src/build-native/libmain.so sa-modern-android-src/build-native/SDL2/libSDL2.so
 
@@ -122,6 +160,8 @@ jobs:
           cd sa-modern-android-src
           sed -i "s|^export JAVA_HOME=.*|export JAVA_HOME=$JAVA_HOME|" build-apk.sh
           sed -i "s|^SDK=.*|SDK=$ANDROID_SDK_ROOT|" build-apk.sh
+          sed -i 's/--version-code 1 /--version-code 200 /' build-apk.sh
+          sed -i 's/zip -q -r app-unsigned.apk lib/zip -q -0 -r app-unsigned.apk lib/' build-apk.sh
           mkdir -p build-native/SDL2
           L=$(find . -path ./build-native -prune -o -name libmain.so -print | head -1)
           S=$(find . -path ./build-native -prune -o -name libSDL2.so -print | head -1)
@@ -134,6 +174,15 @@ jobs:
         env:
           KS_PASS: android-debug
         run: bash build-apk.sh
+
+      - name: Diagnostik APK
+        run: |
+          BT=$ANDROID_SDK_ROOT/build-tools/34.0.0
+          APK=sa-modern-android-src/build-manual/GTA-SA-Android-offline.apk
+          ls -la $APK
+          $BT/apksigner verify -v --print-certs $APK | head -15
+          $BT/aapt2 dump badging $APK | head -12
+          unzip -lv $APK | head -30
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
