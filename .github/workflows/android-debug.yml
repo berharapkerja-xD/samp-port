@@ -26,6 +26,24 @@ jobs:
           test -f sa-modern-android-src/build-apk.sh
           test -d sa-modern-android-src/port/android/app/src/main/cpp
 
+      - name: Patch asi_loader (rewrite/ tidak ada di zip)
+        run: |
+          cd sa-modern-android-src
+          python3 - <<'PY'
+          p = 'port/linux/platform/asi_loader.cpp'
+          s = open(p, encoding='utf-8').read()
+          inc = '#include "../../../../rewrite/include/samp_rewrite/mod_policy.hpp"'
+          assert inc in s, 'include tidak ditemukan'
+          stub = '''namespace samp_rewrite {
+          enum class NativeImage { WindowsPe, Other };
+          inline NativeImage classifyNativeImage(const unsigned char *h, size_t n)
+          {
+              return (n >= 2 && h[0] == 'M' && h[1] == 'Z') ? NativeImage::WindowsPe : NativeImage::Other;
+          }
+          }'''
+          open(p, 'w', encoding='utf-8').write(s.replace(inc, stub))
+          PY
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -60,6 +78,18 @@ jobs:
           cmake -S sa-modern-android-src/port/android/app/src/main/cpp -B sa-modern-android-src/build-native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
           cmake --build sa-modern-android-src/build-native -j2
           ls -lh sa-modern-android-src/build-native/libmain.so sa-modern-android-src/build-native/SDL2/libSDL2.so
+
+      - name: Siapkan input build-apk.sh
+        run: |
+          cd sa-modern-android-src
+          sed -i "s|^export JAVA_HOME=.*|export JAVA_HOME=$JAVA_HOME|" build-apk.sh
+          sed -i "s|^SDK=.*|SDK=$ANDROID_SDK_ROOT|" build-apk.sh
+          mkdir -p build-native/SDL2
+          L=$(find . -path ./build-native -prune -o -name libmain.so -print | head -1)
+          S=$(find . -path ./build-native -prune -o -name libSDL2.so -print | head -1)
+          echo "main=$L sdl=$S"
+          [ -f build-native/libmain.so ] || cp "$L" build-native/libmain.so
+          [ -f build-native/SDL2/libSDL2.so ] || cp "$S" build-native/SDL2/libSDL2.so
 
       - name: Assemble debug APK
         working-directory: sa-modern-android-src
