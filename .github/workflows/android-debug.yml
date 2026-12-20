@@ -435,20 +435,24 @@ jobs:
           b = 'char *CText::Get(const char *Ident)\n{\n'
           assert b in s, 'text.cpp: CText::Get tidak ada'
           fb = '''static char *PortMenuFallback(const char *Ident)
-          { static const struct { const char *key; const char *text; } table[] = {
-                  {"FED_MON", "Monitor"}, {"FED_HAS", "HUD Aspect"}, {"FED_HSC", "HUD Scale"}, {"FED_DRP", "Discord Presence"}, {"FED_MNS", "Menu Style"},
-                  {"FED_WDM", "Windowed Mode"}, {"FED_RTX", "Ray Tracing"}, {"FED_AO", "Ambient Occlusion"}, {"FED_MIP", "Mip Mapping"},
-                  {"FED_LMT", "Frame Limiter"}, {"FED_SHD", "Shadows"}, {"FED_GLS", "Graphics"}, {"FED_HDR", "HDR"}, {"FED_RFL", "Reflections"},
-                  {"FED_RES", "Resolution"}, {"FED_AA", "Anti Aliasing"}, {"FED_BRI", "Brightness"}, {"FED_DIS", "Draw Distance"},
-                  {"FED_VIS", "Visual FX Quality"}, {"FET_RSO", "Resolution"}, {"FED_NRM", "Normal"}, {"FED_LOW", "Low"}, {"FED_MED", "Medium"},
-                  {"FED_HGH", "High"}, {"FED_VHI", "Very High"}, {"FED_ULT", "Ultra"}, {"FED_OFF", "Off"}, {"FED_ON", "On"}, {"FED_YES", "Yes"}, {"FED_NO", "No"},
-                  {"FET_DIS", "Display"}, {"FET_AUD", "Audio"}, {"FET_CON", "Controls"}, {"FET_GAM", "Game"}, {"FET_LAN", "Language"}, {"FET_MAP", "Map"},
-                  {"FET_STA", "Stats"}, {"FET_BRI", "Brief"}, {"FET_RES", "Resume"}, {"FET_NEW", "New Game"}, {"FET_LOA", "Load Game"}, {"FET_SAV", "Save Game"},
-                  {"FET_OPT", "Options"}, {"FET_QUI", "Quit Game"}, {"FET_YES", "Yes"}, {"FET_NO", "No"}, {"FET_OK", "OK"}, {"FET_CAN", "Cancel"},
-                  {"FET_APP", "Apply"}, {"FET_BAC", "Back"}, {"FET_DEF", "Restore Defaults"}, {"FET_MOU", "Mouse"}, {"FET_KEY", "Keyboard"},
-                  {"FET_JOY", "Controller"}, {"FET_RAD", "Radio"}, {"FET_SUB", "Subtitles"}, {"FET_WID", "Widescreen"}, {"FET_LEG", "Legend"}, {"FET_ZOO", "Zoom"}
+          {
+              static const struct { const char *key; const char *text; } table[] = {
+                  {"FED_MON", "Monitor"}, {"FED_HAS", "HUD Aspect"}, {"FED_HSC", "HUD Scale"}, {"FED_MNS", "Menu Style"},
+                  {"FED_DRP", "Discord Presence"}, {"FED_FPC", "Frame Pacing"}, {"FED_GLS", "Photo Gallery"},
+                  {"FED_SKI", "Skip Intro"}, {"FED_SMG", "Smooth Gradients"}, {"FED_VSY", "VSync"},
+                  {"FED_SUW", "Startup Window"}, {"FED_SBG", "Subtitle Background"}, {"FED_SCL", "Subtitle Colour"},
+                  {"FED_SOP", "Subtitle Opacity"}, {"FED_SSZ", "Subtitle Size"}, {"FED_DNX", "Takes effect at next start"},
+                  {"FED_SWS", "Show"}, {"FED_SWK", "Skip"}, {"FED_RDB", "Blips Only"}, {"FED_RDM", "Map And Blips"},
+                  {"FEA_AMS", "MP3 Media Scan"}, {"FEA_MPM", "Play Mode"}, {"FED_WIS", "Widescreen"},
+                  {"FED_AAS", "Anti Aliasing"}, {"FED_FXQ", "Visual FX Quality"}, {"FED_FXL", "Low"}, {"FED_FXM", "Medium"},
+                  {"FED_FXH", "High"}, {"FED_FXV", "Very High"}, {"FED_RES", "Resolution"}, {"FED_MIP", "Mip Mapping"},
+                  {"FED_BRI", "Brightness"}, {"FED_RDR", "Radar Mode"}, {"FED_HUD", "HUD Mode"}, {"FED_SUB", "Subtitles"},
+                  {"FEM_FRM", "Frame Limiter"}, {"FEM_LOD", "Draw Distance"}, {"FED_GFX", "Display Setup"},
+                  {"FED_BL4", "Display Setup"}, {"FED_SCN", "Screen"}, {"FED_STP", "Setup"}, {"FED_HPG", "HUD"},
+                  {"FED_IFC", "Interface"},
               };
-              static char buffers[8][128]; static int next = 0;
+              static char buffers[8][128];
+              static int next = 0;
               for (unsigned i = 0; i < sizeof(table) / sizeof(table[0]); i++)
               {
                   if (strcmp(Ident, table[i].key) == 0)
@@ -478,9 +482,9 @@ jobs:
 
           p = 'port/android/app/src/main/cpp/main.c'
           s = rd(p)
-          e = '    setenv(\"GTASA_DATA\", dir, 1);\n'
+          e = '    setenv("GTASA_DATA", dir, 1);\n'
           assert e in s, 'main.c: setenv GTASA_DATA tidak ada'
-          s = s.replace(e, '    if (!getenv(\"GTASA_PORT_VIDEOMODE\"))\n        setenv(\"GTASA_PORT_VIDEOMODE\", \"640x480\", 1);\n' + e, 1)
+          s = s.replace(e, '    if (!getenv("GTASA_PORT_VIDEOMODE"))\n        setenv("GTASA_PORT_VIDEOMODE", "640x480", 1);\n' + e, 1)
           wr(p, s)
           PY
 
@@ -503,6 +507,56 @@ jobs:
           e = '    setenv("GTASA_DATA", dir, 1);\n'
           assert s.count(e) == 1, 'main.c: setenv GTASA_DATA tidak ada'
           s = s.replace(e, '    if (!getenv("GTASA_PORT_SHADOWS"))\n        setenv("GTASA_PORT_SHADOWS", "off", 1);\n' + e, 1)
+          wr(p, s)
+          PY
+
+      - name: Patch diagnostik (log kunci teks hilang, RATE) + teks cadangan
+        run: |
+          python3 - <<'PY'
+          root = 'sa-modern-android-src'
+          def rd(p): return open(root + '/' + p, encoding='utf-8').read()
+          def wr(p, s): open(root + '/' + p, 'w', encoding='utf-8').write(s)
+
+          p = 'src/Game/Text/text.cpp'
+          s = rd(p)
+          old = '''    return NULL;
+          }
+
+          char *CText::Get(const char *Ident)'''
+          assert s.count(old) == 1, 'text.cpp: akhir PortMenuFallback tidak ditemukan'
+          new = '''    {
+              static char seen[256][16];
+              static int nseen = 0;
+              bool known = false;
+              for (int k = 0; k < nseen; k++)
+                  if (strcmp(seen[k], Ident) == 0) { known = true; break; }
+              if (!known && nseen < 256)
+              {
+                  strncpy(seen[nseen], Ident, 15);
+                  seen[nseen][15] = 0;
+                  nseen++;
+                  fprintf(stderr, "gxt: kunci hilang %s\\n", Ident);
+              }
+          }
+          if (Ident[0] == 'F' && Ident[1] == 'E')
+          {
+              char *out = buffers[next++ & 7];
+              memset(out, 0, sizeof(buffers[0]));
+              AsciiToGxtChar(Ident, out);
+              return out;
+          }
+          return NULL;
+          }
+
+          char *CText::Get(const char *Ident)'''
+          s = s.replace(old, new, 1)
+          wr(p, s)
+
+          p = 'port/android/app/src/main/cpp/main.c'
+          s = rd(p)
+          e = '    setenv("GTASA_DATA", dir, 1);\n'
+          assert s.count(e) == 1, 'main.c: setenv GTASA_DATA tidak ada'
+          s = s.replace(e, '    if (!getenv("GTASA_PORT_RATE"))\n        setenv("GTASA_PORT_RATE", "1", 1);\n' + e, 1)
           wr(p, s)
           PY
 
